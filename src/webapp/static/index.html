@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Paper 5 Grader</title>
+<link rel="stylesheet" href="app.css" />
+</head>
+<body>
+
+<header class="topbar">
+  <h1>Paper 5 Grader</h1>
+  <div id="who" class="who hidden">
+    <span id="whoName"></span>
+    <button id="logoutBtn" class="ghost">Log out</button>
+  </div>
+</header>
+
+<div id="errorBanner" class="banner error hidden"></div>
+
+<main id="authView" class="auth-view">
+  <div class="tabbar">
+    <button class="tab active" data-authtab="login">Log in</button>
+    <button class="tab" data-authtab="register">Register</button>
+  </div>
+
+  <form id="loginForm" class="card">
+    <label>Email <input type="email" name="email" required autocomplete="email" /></label>
+    <label>Password <input type="password" name="password" required autocomplete="current-password" /></label>
+    <button type="submit">Log in</button>
+  </form>
+
+  <form id="registerForm" class="card hidden">
+    <label>Email <input type="email" name="email" required autocomplete="email" /></label>
+    <label>Username <input type="text" name="username" required minlength="3" maxlength="30" /></label>
+    <label>Password <input type="password" name="password" required minlength="8" autocomplete="new-password" /></label>
+    <button type="submit">Register</button>
+  </form>
+</main>
+
+<main id="appView" class="app-view hidden">
+  <nav class="tabbar">
+    <button class="tab active" data-tab="grade">Grade a page</button>
+    <button class="tab" data-tab="goals">Goals &amp; progress</button>
+    <button class="tab" data-tab="attempts">Attempt history</button>
+  </nav>
+
+  <section id="gradeTab" class="tab-panel">
+    <div class="card">
+      <h2>Upload scheme + scanned page</h2>
+      <form id="gradeForm">
+        <label>Mark scheme PDF <input type="file" name="scheme_pdf" accept="application/pdf" required /></label>
+        <label>Scanned page photo
+          <input type="file" name="page_image" accept="image/*" capture="environment" required />
+        </label>
+        <label>Page number <input type="number" name="page_number" value="1" min="1" required /></label>
+        <button type="submit" id="gradeSubmitBtn">Grade page</button>
+      </form>
+      <p id="gradeSpinner" class="spinner hidden">Transcribing + grading — this can take a while…</p>
+    </div>
+
+    <div id="gradeResult" class="hidden"></div>
+  </section>
+
+  <section id="goalsTab" class="tab-panel hidden">
+    <div class="card">
+      <h2>Exam countdown</h2>
+      <div id="examCountdown"></div>
+      <form id="examDateForm">
+        <label>Exam date <input type="date" name="exam_date" /></label>
+        <button type="submit">Save exam date</button>
+      </form>
+    </div>
+
+    <div class="card">
+      <h2>Set a goal</h2>
+      <form id="goalForm">
+        <label>Goal type
+          <select name="goal_type">
+            <option value="weekly_papers">Weekly papers</option>
+            <option value="target_mark">Target mark</option>
+          </select>
+        </label>
+        <div id="weeklyFields">
+          <label>Papers per week <input type="number" name="weekly_target" value="3" min="1" /></label>
+        </div>
+        <div id="targetMarkFields" class="hidden">
+          <label>Target mark <input type="number" name="target_mark" value="70" min="0" step="0.1" /></label>
+          <label class="checkbox"><input type="checkbox" name="is_percentage" checked /> Percentage</label>
+          <label>Averaged over next N papers <input type="number" name="target_paper_count" value="5" min="1" /></label>
+        </div>
+        <button type="submit">Save goal</button>
+      </form>
+    </div>
+
+    <div class="card">
+      <h2>Active goals</h2>
+      <div id="goalsList"></div>
+    </div>
+  </section>
+
+  <section id="attemptsTab" class="tab-panel hidden">
+    <div class="card">
+      <h2>Log a completed paper</h2>
+      <form id="attemptForm">
+        <label>Year <input type="number" name="year" value="2024" min="2000" max="2100" required /></label>
+        <label>Variant <input type="number" name="variant" value="2" min="1" required /></label>
+        <label>Score <input type="number" name="score" value="0" min="0" step="0.5" required /></label>
+        <label>Max score <input type="number" name="max_score" value="50" min="0" step="0.5" required /></label>
+        <button type="submit">Log attempt</button>
+      </form>
+    </div>
+
+    <div class="card">
+      <h2>History</h2>
+      <div id="attemptsList"></div>
+    </div>
+  </section>
+</main>
+
+<script src="app.js"></script>
+</body>
+</html>

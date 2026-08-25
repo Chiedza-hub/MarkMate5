@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Virtual environment
+.venv/
+
+# Secrets / environment
+.env
+
+# Runtime data
+data/grader.db
+
+# Copyrighted exam material (PLAN.md: personal/educational use only, no redistribution)
+data/samples/9709_s24_ms_52.pdf
+
+# OS
+.DS_Store
+
+# IDE
+.vscode/
+.idea/
