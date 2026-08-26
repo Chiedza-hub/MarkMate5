@@ -17,7 +17,7 @@ def test_webapp_serves_index_html():
 
     assert resp.status_code == 200
     assert "text/html" in resp.headers["content-type"]
-    assert "Paper 5 Grader" in resp.text
+    assert "MarkMate" in resp.text
 
 
 def test_webapp_serves_static_js_and_css():

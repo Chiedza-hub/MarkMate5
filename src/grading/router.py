@@ -3,10 +3,14 @@ mark scheme, transcribe the uploaded page image, grade it against the rubric,
 render the annotated page, and build per-question feedback -- steps 1, 3, 4,
 5, and 6 of the MVP pipeline in PLAN.md, composed into a single request.
 
-This endpoint grades one page at a time and does not itself log a
+The main endpoint grades one page at a time and does not itself log a
 PaperAttempt -- a full script can span many pages, so the client aggregates
 scores across page calls and logs the finished attempt via the existing
 POST /student/attempts endpoint once every page has been graded.
+POST /split-script-pdf is a companion endpoint for students who scan/export
+their whole script as one PDF instead of photographing pages individually --
+it only rasterizes PDF pages to images, so the client can feed each one into
+POST /pages exactly as it would a camera photo.
 """
 
 import base64
@@ -22,11 +26,16 @@ from src.feedback.mapper import QuestionFeedback, generate_page_feedback
 from src.grading.grader import QuestionPartResult, grade_page
 from src.grading.report import annotate_page
 from src.ocr.ocr import PageTranscription, TranscribedRegion, resolve_clarification, transcribe_page
+from src.ocr.preprocess import split_pdf_to_page_images
 from src.parsing.marking_scheme_parser import QuestionPart, parse_marking_scheme
 
 router = APIRouter(prefix="/grading", tags=["grading"])
 
 _IMAGE_SUFFIXES = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}
+
+
+class SplitPdfOut(BaseModel):
+    pages: list[str]  # one base64-encoded PNG per PDF page, in page order
 
 
 class GradedPageOut(BaseModel):
@@ -108,6 +117,36 @@ def grade_uploaded_page(
         parts = _parse_scheme(scheme_path)
         transcription = transcribe_page(image_path, page_number=page_number)
         return _grade_and_annotate(parts, transcription, image_path, tmp)
+
+
+@router.post("/split-script-pdf", response_model=SplitPdfOut)
+def split_script_pdf(
+    script_pdf: UploadFile = File(...),
+    current_user: User = Depends(get_current_user),
+) -> SplitPdfOut:
+    """Rasterizes an uploaded PDF of a student's handwritten script into one
+    PNG page image per PDF page, so a scanned/exported PDF can feed into the
+    same per-page pipeline (POST /pages) built for camera photos -- the
+    client treats each returned page exactly like a camera-captured image.
+    """
+    if script_pdf.content_type != "application/pdf":
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "script_pdf must be a PDF")
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        pdf_path = Path(tmpdir) / "script.pdf"
+        pdf_path.write_bytes(script_pdf.file.read())
+
+        try:
+            page_images = split_pdf_to_page_images(pdf_path)
+        except Exception as exc:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_ENTITY, f"Could not read script_pdf: {exc}"
+            ) from exc
+
+    if not page_images:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "script_pdf has no pages")
+
+    return SplitPdfOut(pages=[base64.standard_b64encode(img).decode("utf-8") for img in page_images])
 
 
 @router.post("/pages/resolve-clarification", response_model=GradedPageOut)

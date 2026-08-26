@@ -86,16 +86,24 @@ obsolete empty stub.
    PDF table layout varies by session, so a pure pdfplumber table extraction likely
    needs an LLM-assisted fallback for messy layouts.
 
-2. **Script capture** (web app) — *partially implemented*
-   Student picks/photographs a page image via a browser file input
-   (`capture="environment"` opens the phone's camera directly) and uploads it as-is;
-   there's no in-browser crop/deskew step yet. Edge detection/crop/deskew is planned
-   to run **server-side** on the uploaded photo (`src/ocr/preprocess.py`, still an
-   empty stub) rather than live in-app, per the web-app architecture decision above.
-   Multi-page assembly and year/variant tagging for the progress tracker are also
-   not yet wired up client-side — currently one page is graded per request
-   (`POST /grading/pages`) and the caller is expected to aggregate/log the finished
-   attempt itself.
+2. **Script capture** (web app) — *mostly implemented*
+   The Grade page is a multi-page script builder: student enters year/variant once,
+   then adds pages either by photographing/picking them one at a time
+   (`capture="environment"` opens the phone's camera directly) or by uploading a
+   single PDF of the whole script (scanned/exported some other way) — `POST
+   /grading/split-script-pdf` rasterizes each PDF page into a PNG server-side
+   (`src/ocr/preprocess.py`, via pdfplumber/pypdfium2) and the client adds each one
+   to the same staged page list as if it were a camera photo, indistinguishable to
+   the rest of the flow. The staged list is reorderable-by-removal, then the whole
+   script grades in one action. Each page is still uploaded/rasterized as-is beyond
+   that — there's no crop/deskew step yet for photographed pages specifically.
+   Edge detection/deskew for camera photos is planned to run **server-side** too
+   (a separate, not-yet-built function in `src/ocr/preprocess.py`) rather than
+   live in-app, per the web-app architecture decision above.
+   `POST /grading/pages` still grades one page per request by design — the web app
+   (`src/webapp/static/app.js`) is the client that loops over staged pages, pausing
+   on any page that comes back needing a clarification and resuming once the
+   student answers, then aggregates the total score across all pages once done.
 
 3. **Handwriting transcription** (`src/ocr/ocr.py`)
    Each page image goes to a vision-capable LLM to transcribe handwritten work,
@@ -127,11 +135,13 @@ obsolete empty stub.
    sourced from PapaCambridge's topical past-paper compilations
    (`src/feedback/topics.py`, `src/feedback/practice.py`, `src/feedback/mapper.py`).
 
-7. **Results delivery + progress update** — *partially implemented*
-   The web app displays the annotated page and feedback/study-topics for a single
-   graded page today. Logging a *completed paper* (year, variant, total score) to
-   the progress tracker is a separate manual form in the Attempts tab for now —
-   it isn't yet wired to auto-fill from a finished multi-page grading session.
+7. **Results delivery + progress update** — *implemented*
+   The web app displays the annotated page and feedback/study-topics for every page
+   in the script, plus a combined score summary. Once every page is fully graded
+   (no pages left needing clarification), the finished attempt (year, variant, total
+   score) is logged to the progress tracker automatically — no separate manual entry
+   step. The one exception: if no page matched any mark-scheme question (e.g. a
+   blank/cover page), nothing is logged rather than recording a meaningless 0/0.
 
 ---
 
