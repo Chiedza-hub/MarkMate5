@@ -1,7 +1,8 @@
 """API endpoint wiring the full grading pipeline together: parse the uploaded
-mark scheme, transcribe the uploaded page image, grade it against the rubric,
-render the annotated page, and build per-question feedback -- steps 1, 3, 4,
-5, and 6 of the MVP pipeline in PLAN.md, composed into a single request.
+mark scheme, deskew + transcribe the uploaded page image, grade it against
+the rubric, render the annotated page, and build per-question feedback --
+steps 1, 3, 4, 5, and 6 of the MVP pipeline in PLAN.md, composed into a
+single request.
 
 The main endpoint grades one page at a time and does not itself log a
 PaperAttempt -- a full script can span many pages, so the client aggregates
@@ -26,12 +27,13 @@ from src.feedback.mapper import QuestionFeedback, generate_page_feedback
 from src.grading.grader import QuestionPartResult, grade_page
 from src.grading.report import annotate_page
 from src.ocr.ocr import PageTranscription, TranscribedRegion, resolve_clarification, transcribe_page
-from src.ocr.preprocess import split_pdf_to_page_images
+from src.ocr.preprocess import deskew_page_image, split_pdf_to_page_images
 from src.parsing.marking_scheme_parser import QuestionPart, parse_marking_scheme
 
 router = APIRouter(prefix="/grading", tags=["grading"])
 
 _IMAGE_SUFFIXES = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}
+_PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 
 
 class SplitPdfOut(BaseModel):
@@ -61,6 +63,26 @@ def _require_page_image(page_image: UploadFile) -> str:
             f"page_image must be one of {sorted(_IMAGE_SUFFIXES)}",
         )
     return _IMAGE_SUFFIXES[page_image.content_type]
+
+
+def _prepare_page_image(page_image: UploadFile, tmp: Path, image_suffix: str) -> Path:
+    """Writes the uploaded page image to disk and deskews it -- called
+    identically from POST /pages and POST /pages/resolve-clarification (same
+    input bytes in, deterministic transform) so both endpoints annotate onto
+    the same corrected image whose geometry matches the bounding boxes the
+    transcription step saw. deskew_page_image's fallback can return the
+    original bytes verbatim in a different format than a successful warp (PNG
+    only on an actual transform), so the file extension tracks the real
+    encoded content rather than assuming PNG.
+    """
+    raw_path = tmp / f"page_raw{image_suffix}"
+    raw_path.write_bytes(page_image.file.read())
+
+    processed = deskew_page_image(raw_path)
+    suffix = ".png" if processed.startswith(_PNG_MAGIC) else image_suffix
+    image_path = tmp / f"page{suffix}"
+    image_path.write_bytes(processed)
+    return image_path
 
 
 def _parse_scheme(scheme_path: Path) -> list[QuestionPart]:
@@ -111,8 +133,7 @@ def grade_uploaded_page(
         scheme_path = tmp / "scheme.pdf"
         scheme_path.write_bytes(scheme_pdf.file.read())
 
-        image_path = tmp / f"page{image_suffix}"
-        image_path.write_bytes(page_image.file.read())
+        image_path = _prepare_page_image(page_image, tmp, image_suffix)
 
         parts = _parse_scheme(scheme_path)
         transcription = transcribe_page(image_path, page_number=page_number)
@@ -186,8 +207,7 @@ def resolve_page_clarification(
         scheme_path = tmp / "scheme.pdf"
         scheme_path.write_bytes(scheme_pdf.file.read())
 
-        image_path = tmp / f"page{image_suffix}"
-        image_path.write_bytes(page_image.file.read())
+        image_path = _prepare_page_image(page_image, tmp, image_suffix)
 
         parts = _parse_scheme(scheme_path)
         return _grade_and_annotate(parts, parsed_transcription, image_path, tmp)

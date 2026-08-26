@@ -158,6 +158,51 @@ def test_grade_uploaded_page_returns_scored_and_annotated_result(client, auth_he
     assert image_bytes[:8] == b"\x89PNG\r\n\x1a\n"
 
 
+def _tilted_page_photo_bytes(tmp_path):
+    """A synthetic 'camera photo' of a tilted page (white rectangle rotated
+    against a dark background) -- exercises the real deskew step end-to-end
+    through the API, distinct from page_image_bytes' blank white image
+    (which has no detectable page boundary and only exercises the fallback).
+    """
+    page = Image.new("RGBA", (300, 400), (255, 255, 255, 255))
+    rotated = page.rotate(12, expand=True, fillcolor=(0, 0, 0, 0))
+    canvas = Image.new("RGB", (rotated.width + 200, rotated.height + 200), (20, 20, 20))
+    offset = ((canvas.width - rotated.width) // 2, (canvas.height - rotated.height) // 2)
+    canvas.paste(rotated, offset, rotated)
+    path = tmp_path / "tilted.png"
+    canvas.save(path)
+    return path.read_bytes()
+
+
+def test_grade_uploaded_page_deskews_a_tilted_photo(client, auth_headers, tmp_path):
+    # The router's temp directory is cleaned up before the request returns,
+    # so the deskewed image's dimensions must be captured synchronously
+    # inside the mocked transcribe_page call, not inspected afterward.
+    seen_sizes = []
+
+    def _record_size_and_fake_transcribe(image_path, **kwargs):
+        with Image.open(image_path) as img:
+            seen_sizes.append(img.size)
+        return _fake_transcription()
+
+    with (
+        patch.object(grading_router, "transcribe_page", side_effect=_record_size_and_fake_transcribe),
+        patch.object(grading_router, "grade_page", return_value=_fake_results()),
+    ):
+        resp = _post_page(client, auth_headers, _tilted_page_photo_bytes(tmp_path))
+
+    assert resp.status_code == 200
+
+    # the image handed to the vision LLM should be the deskewed,
+    # cropped-to-page version, not the raw tilted photo with its dark
+    # background -- confirmed by size, since deskewing crops away the
+    # background margin around the rotated page.
+    assert len(seen_sizes) == 1
+    width, height = seen_sizes[0]
+    assert abs(width - 300) <= 5
+    assert abs(height - 400) <= 5
+
+
 def test_grade_uploaded_page_surfaces_pending_clarifications(client, auth_headers, page_image_bytes):
     pending_results = [
         QuestionPartResult(

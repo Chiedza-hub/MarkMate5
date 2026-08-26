@@ -29,8 +29,9 @@ native-mobile-app plan — see below).
   photographs with their phone's own camera app/browser prompt rather than a
   guided in-app scan), in exchange for no app-store distribution, instant updates,
   and reusing the FastAPI backend directly with no separate mobile codebase.
-  Server-side edge detection/deskew is not yet implemented — `src/ocr/preprocess.py`
-  is still an empty stub, so a page photo is currently sent to the vision LLM as-is.
+  Implemented: `src/ocr/preprocess.py`'s `deskew_page_image` (OpenCV) finds the
+  page boundary and perspective-warps it flat before a photo reaches the vision LLM,
+  falling back to the original image whenever it can't confidently find one.
 - Use is **personal/educational only** — mark schemes and past papers are parsed and stored for the student's own use, never redistributed.
 - No per-student cost cap for MVP; the long-term goal is to **own the inference infrastructure** (rather than pay a third-party vision-LLM API indefinitely) to keep per-page transcription cost down at scale.
 - When the vision LLM is unsure about a handwritten region, it must **ask the student directly** to clarify rather than silently guessing or just attaching a confidence score.
@@ -86,7 +87,7 @@ obsolete empty stub.
    PDF table layout varies by session, so a pure pdfplumber table extraction likely
    needs an LLM-assisted fallback for messy layouts.
 
-2. **Script capture** (web app) — *mostly implemented*
+2. **Script capture** (web app) — *implemented*
    The Grade page is a multi-page script builder: student enters year/variant once,
    then adds pages either by photographing/picking them one at a time
    (`capture="environment"` opens the phone's camera directly) or by uploading a
@@ -95,11 +96,18 @@ obsolete empty stub.
    (`src/ocr/preprocess.py`, via pdfplumber/pypdfium2) and the client adds each one
    to the same staged page list as if it were a camera photo, indistinguishable to
    the rest of the flow. The staged list is reorderable-by-removal, then the whole
-   script grades in one action. Each page is still uploaded/rasterized as-is beyond
-   that — there's no crop/deskew step yet for photographed pages specifically.
-   Edge detection/deskew for camera photos is planned to run **server-side** too
-   (a separate, not-yet-built function in `src/ocr/preprocess.py`) rather than
-   live in-app, per the web-app architecture decision above.
+   script grades in one action.
+   Every page (camera photo or PDF-derived) is deskewed **server-side** before
+   transcription: `deskew_page_image` (`src/ocr/preprocess.py`, OpenCV) finds the
+   page's boundary in the photo and perspective-warps it flat, correcting rotation
+   and keystone distortion together (the same technique document-scanner apps use),
+   rather than a live in-app scan UI, per the web-app architecture decision above.
+   It falls back to passing the image through unmodified whenever it can't
+   confidently find a 4-corner boundary (poor contrast, clutter, or a PDF-derived
+   page with no visible border) — skipping the correction beats risking a botched
+   crop. The same deskew runs identically in `POST /pages` and
+   `POST /pages/resolve-clarification` so annotation coordinates always match the
+   image actually shown to the student.
    `POST /grading/pages` still grades one page per request by design — the web app
    (`src/webapp/static/app.js`) is the client that loops over staged pages, pausing
    on any page that comes back needing a clarification and resuming once the
